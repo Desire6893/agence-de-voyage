@@ -2,6 +2,9 @@
   @if (message) {
     <div class="message succes ne-pas-imprimer">{{ message }}</div>
   }
+  @if (avertissement) {
+    <div class="message alerte ne-pas-imprimer">⚠ {{ avertissement }}</div>
+  }
 
   <div class="actions ne-pas-imprimer barre-doc">
     <button type="button" class="bouton principal" (click)="imprimer()">Imprimer (2 exemplaires)</button>

@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
 import { Dossier, MOYENS, MoyenPaiement, TypeVersement } from '../../core/models';
-import { aujourdhui, fcfa, montantEnLettres } from '../../core/outils';
+import { aujourdhui, fcfa, messageErreur, montantEnLettres } from '../../core/outils';
 
 @Component({
   selector: 'app-nouveau-paiement',
@@ -21,6 +21,8 @@ export class NouveauPaiementComponent implements OnInit {
   type: TypeVersement = 'Acompte';
   moyens = MOYENS;
   confirmation = false;
+  erreur = '';
+  private envoi = false;
   fcfa = fcfa;
   montantEnLettres = montantEnLettres;
 
@@ -100,7 +102,7 @@ export class NouveauPaiementComponent implements OnInit {
     this.confirmation = false;
   }
 
-  enregistrer(form: NgForm): void {
+  async enregistrer(form: NgForm): Promise<void> {
     const x = this.dossier;
     if (!x || form.invalid || !this.montant || Number(this.montant) <= 0) {
       form.control.markAllAsTouched();
@@ -110,10 +112,29 @@ export class NouveauPaiementComponent implements OnInit {
       this.confirmation = true;
       return;
     }
-    const p = this.donnees.enregistrerPaiement(
-      { dossierId: x.id, montant: Number(this.montant), date: this.date, moyen: this.moyen, type: this.type },
-      this.session.id
-    );
-    this.router.navigate(['/recus', p.id], { queryParams: { message: `Paiement enregistré – reçu ${p.numeroRecu}` } });
+    if (this.envoi) {
+      return;
+    }
+    this.erreur = '';
+    this.envoi = true;
+    try {
+      const { paiement: p, avertissements } = await this.donnees.enregistrerPaiement({
+        dossierId: x.id,
+        montant: Number(this.montant),
+        date: this.date,
+        moyen: this.moyen,
+        type: this.type
+      });
+      const queryParams: Record<string, string> = { message: `Paiement enregistré – reçu ${p.numeroRecu}` };
+      if (avertissements.length) {
+        queryParams['avertissement'] = avertissements.join(' ');
+      }
+      this.router.navigate(['/recus', p.id], { queryParams });
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      this.confirmation = false;
+    } finally {
+      this.envoi = false;
+    }
   }
 }

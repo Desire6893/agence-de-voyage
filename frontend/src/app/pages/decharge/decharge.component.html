@@ -1,3 +1,6 @@
+@if (erreur) {
+  <div class="message danger ne-pas-imprimer">{{ erreur }}</div>
+}
 @if (decharge; as dc) {
   <div class="actions ne-pas-imprimer barre-doc">
     <button type="button" class="bouton principal" (click)="imprimer()">Imprimer (2 exemplaires)</button>
@@ -54,7 +57,7 @@
       <svg class="avion" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z" /></svg>
     </article>
   }
-} @else {
+} @else if (charge) {
   <div class="carte">
     <h2>Aucune décharge pour ce paiement</h2>
     <p class="petit-texte">Une décharge est créée pour un versement en espèces sur un dossier de visa.</p>

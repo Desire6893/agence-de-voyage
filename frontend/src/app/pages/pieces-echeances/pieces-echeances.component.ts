@@ -4,7 +4,7 @@ import { RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
 import { Echeance, Piece } from '../../core/models';
-import { aujourdhui, dateFr, joursRestants } from '../../core/outils';
+import { aujourdhui, dateFr, joursRestants, messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-pieces-echeances',
@@ -17,6 +17,8 @@ export class PiecesEcheancesComponent {
   voirTraitees = false;
   nouvelle = { dossierId: 0, date: aujourdhui(), action: '', responsableId: 0 };
   messageRelance = '';
+  erreur = '';
+  private envoi = false;
 
   constructor(public donnees: DonneesService, public session: SessionService) {
     this.nouvelle.responsableId = this.session.id;
@@ -84,26 +86,47 @@ export class PiecesEcheancesComponent {
     return { libelle: `J-${j}`, classe: j <= 3 ? 'orange' : 'gris' };
   }
 
+  private async executer(action: () => Promise<void>): Promise<boolean> {
+    this.erreur = '';
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      return false;
+    }
+  }
+
   marquerRecue(id: number): void {
-    this.donnees.basculerPiece(id, this.session.id);
+    this.executer(() => this.donnees.basculerPiece(id));
   }
 
   basculer(id: number): void {
-    this.donnees.basculerEcheance(id, this.session.id);
+    this.executer(() => this.donnees.basculerEcheance(id));
   }
 
-  ajouterRelance(form: NgForm): void {
+  async ajouterRelance(form: NgForm): Promise<void> {
     if (form.invalid || !this.nouvelle.dossierId) {
       form.control.markAllAsTouched();
       return;
     }
-    this.donnees.ajouterRelance(
-      Number(this.nouvelle.dossierId),
-      this.nouvelle.date,
-      this.nouvelle.action.trim(),
-      Number(this.nouvelle.responsableId),
-      this.session.id
+    if (this.envoi) {
+      return;
+    }
+    this.envoi = true;
+    this.messageRelance = '';
+    const reussi = await this.executer(() =>
+      this.donnees.ajouterRelance(
+        Number(this.nouvelle.dossierId),
+        this.nouvelle.date,
+        this.nouvelle.action.trim(),
+        Number(this.nouvelle.responsableId)
+      )
     );
+    this.envoi = false;
+    if (!reussi) {
+      return;
+    }
     this.messageRelance = 'Relance ajoutée';
     this.nouvelle = { dossierId: 0, date: aujourdhui(), action: '', responsableId: this.session.id };
     form.resetForm(this.nouvelle);

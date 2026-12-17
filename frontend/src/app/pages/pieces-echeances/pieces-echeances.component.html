@@ -8,6 +8,10 @@
   </label>
 </div>
 
+@if (erreur) {
+  <div class="message danger">{{ erreur }}</div>
+}
+
 @if (alertes.length) {
   <div class="pile alertes">
     @for (e of alertes; track e.id) {

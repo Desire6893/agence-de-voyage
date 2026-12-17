@@ -1,8 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DonneesService } from '../../core/donnees.service';
-import { SERVICES } from '../../core/models';
-import { aujourdhui, fcfa } from '../../core/outils';
+import { DonneesService, Statistiques } from '../../core/donnees.service';
+import { aujourdhui, fcfa, messageErreur } from '../../core/outils';
 
 interface Barre {
   libelle: string;
@@ -19,11 +18,42 @@ const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 
   templateUrl: './statistiques.component.html',
   styleUrl: './statistiques.component.css'
 })
-export class StatistiquesComponent {
-  periode = aujourdhui().substring(0, 7);
+export class StatistiquesComponent implements OnInit {
+  private periodeChoisie = aujourdhui().substring(0, 7);
+  private stats: Statistiques | null = null;
+  private demande = 0;
   fcfa = fcfa;
+  erreur = '';
 
   constructor(private donnees: DonneesService) {}
+
+  ngOnInit(): void {
+    this.charger();
+  }
+
+  get periode(): string {
+    return this.periodeChoisie;
+  }
+
+  set periode(valeur: string) {
+    this.periodeChoisie = valeur;
+    this.charger();
+  }
+
+  private async charger(): Promise<void> {
+    const numero = ++this.demande;
+    this.erreur = '';
+    try {
+      const stats = await this.donnees.statistiques(this.periodeChoisie);
+      if (numero === this.demande) {
+        this.stats = stats;
+      }
+    } catch (e) {
+      if (numero === this.demande) {
+        this.erreur = messageErreur(e);
+      }
+    }
+  }
 
   get periodes(): { valeur: string; libelle: string }[] {
     const liste: { valeur: string; libelle: string }[] = [{ valeur: '', libelle: 'Toute la période' }];
@@ -36,14 +66,6 @@ export class StatistiquesComponent {
     return liste;
   }
 
-  private get dossiers() {
-    return this.donnees.d.dossiers.filter((x) => !this.periode || x.dateCreation.startsWith(this.periode));
-  }
-
-  private get paiements() {
-    return this.donnees.d.paiements.filter((p) => !this.periode || p.date.startsWith(this.periode));
-  }
-
   private barres(valeurs: { libelle: string; valeur: number }[], argent: boolean): Barre[] {
     const max = Math.max(1, ...valeurs.map((v) => v.valeur));
     return valeurs.map((v) => ({
@@ -54,63 +76,46 @@ export class StatistiquesComponent {
   }
 
   get nbDossiers(): number {
-    return this.dossiers.length;
+    return this.stats?.nombreDossiers ?? 0;
   }
 
   get encaisse(): number {
-    return this.paiements.reduce((s, p) => s + p.montant, 0);
+    return this.stats?.encaisse ?? 0;
   }
 
   get restes(): number {
-    return this.donnees.d.dossiers.reduce((s, x) => s + this.donnees.resteAPayer(x.id), 0);
+    return this.stats?.restesAEncaisser ?? 0;
   }
 
   get chiffreAffaires(): number {
-    return this.dossiers.reduce((s, x) => s + x.montantTotal, 0);
+    return this.stats?.chiffreAffaires ?? 0;
   }
 
   get parService(): Barre[] {
-    return this.barres(
-      SERVICES.map((s) => ({ libelle: s, valeur: this.dossiers.filter((x) => x.service === s).length })),
-      false
-    );
+    return this.barres((this.stats?.dossiersParService ?? []).map((s) => ({ libelle: s.service, valeur: s.nombre })), false);
   }
 
   get parDestination(): Barre[] {
-    const compte = new Map<string, number>();
-    for (const x of this.dossiers) {
-      const cle = `${x.pays} · ${x.ville}`;
-      compte.set(cle, (compte.get(cle) ?? 0) + 1);
-    }
     return this.barres(
-      [...compte.entries()].map(([libelle, valeur]) => ({ libelle, valeur })).sort((a, b) => b.valeur - a.valeur),
+      (this.stats?.dossiersParDestination ?? []).map((s) => ({ libelle: s.destination, valeur: s.nombre })),
       false
     );
   }
 
   get encaissementsParService(): Barre[] {
     return this.barres(
-      SERVICES.map((s) => ({
-        libelle: s,
-        valeur: this.paiements
-          .filter((p) => this.donnees.dossier(p.dossierId)?.service === s)
-          .reduce((t, p) => t + p.montant, 0)
-      })),
+      (this.stats?.encaissementsParService ?? []).map((s) => ({ libelle: s.service, valeur: s.montant })),
       true
     );
   }
 
   get paiementsParMois(): Barre[] {
-    const d = new Date();
-    const valeurs: { libelle: string; valeur: number }[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const m = new Date(d.getFullYear(), d.getMonth() - i, 1);
-      const cle = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
-      valeurs.push({
-        libelle: MOIS[m.getMonth()].substring(0, 4) + '.',
-        valeur: this.donnees.d.paiements.filter((p) => p.date.startsWith(cle)).reduce((s, p) => s + p.montant, 0)
-      });
-    }
-    return this.barres(valeurs, true);
+    return this.barres(
+      (this.stats?.paiementsParMois ?? []).map((p) => ({
+        libelle: MOIS[Number(p.mois.substring(5, 7)) - 1].substring(0, 4) + '.',
+        valeur: p.montant
+      })),
+      true
+    );
   }
 }

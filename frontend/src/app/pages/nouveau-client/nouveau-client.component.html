@@ -7,6 +7,7 @@
 
 <form #f="ngForm" class="carte" (ngSubmit)="enregistrer(f, true)">
   <h2>Informations personnelles</h2>
+  @if (erreur) { <div class="message danger">{{ erreur }}</div> }
 
   <div class="formulaire">
     <div class="champ plein">

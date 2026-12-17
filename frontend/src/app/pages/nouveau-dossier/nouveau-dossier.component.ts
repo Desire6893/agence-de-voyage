@@ -3,8 +3,8 @@ import { FormsModule, NgForm } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
-import { PAYS, SERVICES, Service } from '../../core/models';
-import { aujourdhui } from '../../core/outils';
+import { Dossier, PAYS, SERVICES, Service } from '../../core/models';
+import { aujourdhui, messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-nouveau-dossier',
@@ -24,6 +24,8 @@ export class NouveauDossierComponent implements OnInit {
   services = SERVICES;
   listePays = PAYS;
   minDate = aujourdhui();
+  erreur = '';
+  private envoi = false;
 
   constructor(public donnees: DonneesService, private session: SessionService, private router: Router) {}
 
@@ -41,13 +43,19 @@ export class NouveauDossierComponent implements OnInit {
     return this.donnees.modelesPour(this.service, this.pays).map((m) => m.nomPiece);
   }
 
-  creer(form: NgForm): void {
+  async creer(form: NgForm): Promise<void> {
     if (form.invalid || !this.clientId || !this.montantTotal || this.montantTotal <= 0) {
       form.control.markAllAsTouched();
       return;
     }
-    const x = this.donnees.ajouterDossier(
-      {
+    if (this.envoi) {
+      return;
+    }
+    this.erreur = '';
+    this.envoi = true;
+    let x: Dossier;
+    try {
+      x = await this.donnees.ajouterDossier({
         clientId: Number(this.clientId),
         service: this.service,
         pays: this.pays,
@@ -55,9 +63,13 @@ export class NouveauDossierComponent implements OnInit {
         dateVoyage: this.dateVoyage,
         montantTotal: Number(this.montantTotal),
         agentId: Number(this.agentId)
-      },
-      this.session.id
-    );
+      });
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      return;
+    } finally {
+      this.envoi = false;
+    }
     this.router.navigate(['/dossiers', x.id], { queryParams: { message: `Dossier n° ${x.numero} créé` } });
   }
 }

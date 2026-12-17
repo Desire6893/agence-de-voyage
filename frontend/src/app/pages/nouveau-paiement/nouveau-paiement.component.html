@@ -10,6 +10,7 @@
 <form #f="ngForm" class="mise-en-page" (ngSubmit)="enregistrer(f)">
   <section class="carte">
     <h2>Détails du versement</h2>
+    @if (erreur) { <div class="message danger">{{ erreur }}</div> }
     <div class="formulaire">
       @if (!id) {
         <div class="champ plein">

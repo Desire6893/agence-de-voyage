@@ -1,9 +1,9 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, OnChanges, SimpleChanges } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
 import { Client, Dossier, ETAPES } from '../../core/models';
-import { dateFr, fcfa, heureFr, joursRestants } from '../../core/outils';
+import { dateFr, fcfa, heureFr, joursRestants, messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-fiche-dossier',
@@ -11,7 +11,7 @@ import { dateFr, fcfa, heureFr, joursRestants } from '../../core/outils';
   templateUrl: './fiche-dossier.component.html',
   styleUrl: './fiche-dossier.component.css'
 })
-export class FicheDossierComponent {
+export class FicheDossierComponent implements OnChanges {
   @Input() id = '';
   @Input() message = '';
   etapes = ETAPES;
@@ -19,8 +19,25 @@ export class FicheDossierComponent {
   dateFr = dateFr;
   heureFr = heureFr;
   joursRestants = joursRestants;
+  erreur = '';
 
   constructor(public donnees: DonneesService, public session: SessionService) {}
+
+  ngOnChanges(changements: SimpleChanges): void {
+    if (changements['id']) {
+      this.erreur = '';
+      this.donnees.chargerDossier(Number(this.id)).catch((e) => (this.erreur = messageErreur(e)));
+    }
+  }
+
+  private async executer(action: () => Promise<void>): Promise<void> {
+    this.erreur = '';
+    try {
+      await action();
+    } catch (e) {
+      this.erreur = messageErreur(e);
+    }
+  }
 
   get dossier(): Dossier | undefined {
     return this.donnees.dossier(Number(this.id));
@@ -47,23 +64,23 @@ export class FicheDossierComponent {
   changerEtape(etape: number): void {
     const x = this.dossier;
     if (x && this.session.peutCreer) {
-      this.donnees.changerEtape(x.id, etape, this.session.id);
+      this.executer(() => this.donnees.changerEtape(x.id, etape));
     }
   }
 
   basculerPiece(id: number): void {
     if (this.session.peutGererPieces) {
-      this.donnees.basculerPiece(id, this.session.id);
+      this.executer(() => this.donnees.basculerPiece(id));
     }
   }
 
   basculerEcheance(id: number): void {
     if (this.session.peutGererPieces) {
-      this.donnees.basculerEcheance(id, this.session.id);
+      this.executer(() => this.donnees.basculerEcheance(id));
     }
   }
 
   aDecharge(paiementId: number): boolean {
-    return !!this.donnees.dechargeDu(paiementId);
+    return this.donnees.aUneDecharge(paiementId);
   }
 }

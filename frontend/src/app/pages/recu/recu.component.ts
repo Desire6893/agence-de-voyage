@@ -14,6 +14,7 @@ import { VAGUES } from './vagues';
 export class RecuComponent {
   @Input() id = '';
   @Input() message = '';
+  @Input() avertissement = '';
   copies = [1, 2];
   fcfa = fcfa;
   dateFr = dateFr;
@@ -41,19 +42,12 @@ export class RecuComponent {
 
   get resteApres(): number {
     const p = this.paiement;
-    const x = this.dossier;
-    if (!p || !x) {
-      return 0;
-    }
-    const paye = this.donnees.d.paiements
-      .filter((q) => q.dossierId === x.id && q.dateHeureSaisie <= p.dateHeureSaisie && q.id <= p.id)
-      .reduce((s, q) => s + q.montant, 0);
-    return Math.max(0, x.montantTotal - paye);
+    return p ? this.donnees.resteApres(p.id) : 0;
   }
 
   get aDecharge(): boolean {
     const p = this.paiement;
-    return !!p && !!this.donnees.dechargeDu(p.id);
+    return !!p && this.donnees.aUneDecharge(p.id);
   }
 
   imprimer(): void {

@@ -1,50 +1,342 @@
 import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { Observable, firstValueFrom, of } from 'rxjs';
+import { API_URL } from './config';
 import {
-  Client, DechargeVisa, Donnees, Dossier, ETAPES, Echeance, MoyenPaiement, Paiement, Piece,
+  Client, DechargeVisa, Donnees, Dossier, Echeance, Historique, ModelePiece, MoyenPaiement, Paiement, Piece,
   Reservation, Role, Service, TypeVersement, Utilisateur
 } from './models';
-import { donneesInitiales } from './donnees-initiales';
-import { aujourdhui, decalerJours, fcfa, maintenantIso } from './outils';
+import { ApiUtilisateur, SessionService, versUtilisateur } from './session.service';
+import { messageErreur } from './outils';
 
-const CLE = 'adjoba-travel-donnees';
+type Api = Record<string, any>;
+
+export interface Statistiques {
+  nombreDossiers: number;
+  encaisse: number;
+  restesAEncaisser: number;
+  chiffreAffaires: number;
+  dossiersParService: { service: string; nombre: number }[];
+  dossiersParDestination: { destination: string; nombre: number }[];
+  encaissementsParService: { service: string; montant: number }[];
+  paiementsParMois: { mois: string; montant: number }[];
+}
+
+function vide(): Donnees {
+  return {
+    utilisateurs: [],
+    clients: [],
+    dossiers: [],
+    reservations: [],
+    paiements: [],
+    decharges: [],
+    modelesPieces: [],
+    pieces: [],
+    echeances: [],
+    historiques: []
+  };
+}
+
+function versClient(c: Api): Client {
+  return {
+    id: c['id'],
+    civilite: c['civilite'],
+    nom: c['nom'],
+    prenom: c['prenom'] ?? '',
+    telephone: c['telephone'],
+    email: c['email'] ?? '',
+    typePiece: c['type_piece'],
+    numeroPiece: c['numero_piece']
+  };
+}
+
+function versDossier(x: Api): Dossier {
+  return {
+    id: x['id'],
+    numero: x['numero'],
+    clientId: x['client'],
+    service: x['service'],
+    pays: x['pays'],
+    ville: x['ville'],
+    dateVoyage: x['date_voyage'],
+    montantTotal: Number(x['montant_total']),
+    agentId: x['agent'],
+    etape: x['etape'],
+    dateCreation: x['date_creation']
+  };
+}
+
+function versReservation(r: Api): Reservation {
+  return {
+    id: r['id'],
+    dossierId: r['dossier'],
+    type: r['type'],
+    fournisseur: r['fournisseur'],
+    dateDebut: r['date_debut'],
+    dateFin: r['date_fin'] ?? '',
+    montant: Number(r['montant']),
+    etat: r['etat']
+  };
+}
+
+function versPaiement(p: Api): Paiement {
+  return {
+    id: p['id'],
+    dossierId: p['dossier'],
+    montant: Number(p['montant']),
+    date: p['date'],
+    moyen: p['moyen'],
+    type: p['type'],
+    numeroRecu: p['numero_recu'],
+    utilisateurId: p['utilisateur'],
+    dateHeureSaisie: p['date_heure_saisie']
+  };
+}
+
+function versDecharge(dc: Api): DechargeVisa {
+  return {
+    id: dc['id'],
+    paiementId: dc['paiement'],
+    lieu: dc['lieu'],
+    dateSignature: dc['date_signature'],
+    montantVerse: Number(dc['montant_verse']),
+    nomPayeur: dc['nom_payeur'],
+    pieceIdentite: dc['piece_identite'],
+    nomCandidat: dc['nom_candidat'],
+    destinationVisa: dc['destination_visa'],
+    nombreExemplaires: dc['nombre_exemplaires']
+  };
+}
+
+function versModele(m: Api): ModelePiece {
+  return { id: m['id'], nomPiece: m['nom'], service: m['service'], pays: m['pays'] };
+}
+
+function versPiece(p: Api): Piece {
+  return {
+    id: p['id'],
+    dossierId: p['dossier'],
+    modeleId: p['modele'],
+    nom: p['nom'],
+    statut: p['statut'],
+    dateReception: p['date_reception'] ?? null
+  };
+}
+
+function versEcheance(e: Api): Echeance {
+  return {
+    id: e['id'],
+    dossierId: e['dossier'],
+    type: e['type'],
+    date: e['date'],
+    action: e['action'],
+    responsableId: e['responsable'],
+    traitee: e['traitee']
+  };
+}
+
+function versHistorique(h: Api): Historique {
+  return {
+    id: h['id'],
+    dossierId: h['dossier'],
+    utilisateurId: h['utilisateur'] ?? 0,
+    action: h['action'],
+    dateHeure: h['date_heure']
+  };
+}
 
 @Injectable({ providedIn: 'root' })
 export class DonneesService {
-  d: Donnees;
+  d: Donnees = vide();
+  erreur = '';
+  private noms = new Map<number, string>();
+  private resteDossier = new Map<number, number>();
+  private payeDossier = new Map<number, number>();
+  private tropDossier = new Map<number, number>();
+  private resteDuClient = new Map<number, number>();
+  private resteApresPaiement = new Map<number, number>();
+  private avecDecharge = new Set<number>();
+  private chargePour: string | null = null;
+  private enCours: Promise<void> | null = null;
 
-  constructor() {
-    this.d = this.charger();
+  constructor(private http: HttpClient, private session: SessionService) {}
+
+  private lireListe(chemin: string): Observable<Api[]> {
+    return this.http.get<Api[]>(`${API_URL}/${chemin}`);
   }
 
-  private charger(): Donnees {
-    try {
-      const brut = localStorage.getItem(CLE);
-      if (brut) {
-        return JSON.parse(brut) as Donnees;
-      }
-    } catch {
-      return donneesInitiales();
+  pret(): Promise<void> {
+    const jeton = this.session.jeton;
+    if (jeton && this.chargePour === jeton) {
+      return Promise.resolve();
     }
-    const initiales = donneesInitiales();
-    this.enregistrer(initiales);
-    return initiales;
+    return this.charger();
   }
 
-  private enregistrer(donnees: Donnees = this.d): void {
-    try {
-      localStorage.setItem(CLE, JSON.stringify(donnees));
-    } catch {
+  charger(): Promise<void> {
+    const precedent = this.enCours ?? Promise.resolve();
+    const courant: Promise<void> = precedent
+      .catch(() => undefined)
+      .then(() => this.toutCharger())
+      .finally(() => {
+        if (this.enCours === courant) {
+          this.enCours = null;
+        }
+      });
+    this.enCours = courant;
+    return courant;
+  }
+
+  private async toutCharger(): Promise<void> {
+    const jeton = this.session.jeton;
+    const role = this.session.role;
+    if (!jeton || !role) {
+      this.vider();
       return;
     }
+    const gestion = role !== 'comptable';
+    try {
+      const [moi, utilisateurs, clients, dossiers, reservations, paiements, pieces, echeances, modeles] = await Promise.all([
+        firstValueFrom(this.http.get<Api>(`${API_URL}/auth/moi/`)),
+        firstValueFrom(this.lireListe(role === 'directrice' ? 'utilisateurs/' : 'utilisateurs/agents/')),
+        firstValueFrom(this.lireListe('clients/')),
+        firstValueFrom(this.lireListe('dossiers/')),
+        firstValueFrom(this.lireListe('reservations/')),
+        firstValueFrom(this.lireListe('paiements/')),
+        firstValueFrom(gestion ? this.lireListe('pieces/') : of([])),
+        firstValueFrom(gestion ? this.lireListe('echeances/?voir_traitees=1') : of([])),
+        firstValueFrom(gestion ? this.lireListe('modeles-pieces/') : of([]))
+      ]);
+      if (this.session.jeton !== jeton) {
+        return;
+      }
+      this.session.mettreAJour(moi as ApiUtilisateur);
+      const noms = new Map<number, string>();
+      const utilisateursListe = utilisateurs.map((u) => versUtilisateur(u as ApiUtilisateur));
+      const moiConverti = versUtilisateur(moi as ApiUtilisateur);
+      if (!utilisateursListe.some((u) => u.id === moiConverti.id)) {
+        utilisateursListe.push(moiConverti);
+      }
+      for (const u of utilisateursListe) {
+        noms.set(u.id, u.nom);
+      }
+      this.resteDossier.clear();
+      this.payeDossier.clear();
+      this.tropDossier.clear();
+      for (const x of dossiers) {
+        noms.set(x['agent'], x['agent_nom']);
+        this.retenirDossier(x);
+      }
+      this.resteDuClient.clear();
+      for (const c of clients) {
+        this.resteDuClient.set(c['id'], Number(c['reste_a_payer']));
+      }
+      this.resteApresPaiement.clear();
+      this.avecDecharge.clear();
+      for (const p of paiements) {
+        noms.set(p['utilisateur'], p['utilisateur_nom']);
+        this.retenirPaiement(p);
+      }
+      for (const e of echeances) {
+        noms.set(e['responsable'], e['responsable_nom']);
+      }
+      for (const [id, nom] of this.noms) {
+        if (!noms.has(id)) {
+          noms.set(id, nom);
+        }
+      }
+      this.noms = noms;
+      this.d = {
+        utilisateurs: utilisateursListe,
+        clients: clients.map(versClient),
+        dossiers: dossiers.map(versDossier),
+        reservations: reservations.map(versReservation),
+        paiements: paiements.map(versPaiement),
+        decharges: this.d.decharges.filter((dc) => this.avecDecharge.has(dc.paiementId)),
+        modelesPieces: modeles.map(versModele),
+        pieces: pieces.map(versPiece),
+        echeances: echeances.map(versEcheance),
+        historiques: this.d.historiques
+      };
+      this.chargePour = jeton;
+      this.erreur = '';
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      throw e;
+    }
   }
 
-  reinitialiser(): void {
-    this.d = donneesInitiales();
-    this.enregistrer();
+  private vider(): void {
+    this.d = vide();
+    this.noms.clear();
+    this.resteDossier.clear();
+    this.payeDossier.clear();
+    this.tropDossier.clear();
+    this.resteDuClient.clear();
+    this.resteApresPaiement.clear();
+    this.avecDecharge.clear();
+    this.chargePour = null;
   }
 
-  private suivant(liste: { id: number }[]): number {
-    return liste.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+  private retenirDossier(x: Api): void {
+    this.resteDossier.set(x['id'], Number(x['reste_a_payer']));
+    this.payeDossier.set(x['id'], Number(x['total_paye']));
+    this.tropDossier.set(x['id'], Number(x['trop_percu']));
+  }
+
+  private retenirPaiement(p: Api): void {
+    this.resteApresPaiement.set(p['id'], Number(p['reste_apres']));
+    if (p['a_decharge']) {
+      this.avecDecharge.add(p['id']);
+    }
+  }
+
+  async chargerDossier(id: number): Promise<void> {
+    if (!id) {
+      return;
+    }
+    const x = await firstValueFrom(this.http.get<Api>(`${API_URL}/dossiers/${id}/`));
+    this.retenirDossier(x);
+    const dossier = versDossier(x);
+    this.d.dossiers = [...this.d.dossiers.filter((y) => y.id !== id), dossier];
+    for (const h of x['historique'] ?? []) {
+      this.noms.set(h['utilisateur'] ?? 0, h['utilisateur_nom']);
+    }
+    this.d.historiques = [
+      ...this.d.historiques.filter((h) => h.dossierId !== id),
+      ...(x['historique'] ?? []).map(versHistorique)
+    ];
+  }
+
+  async chargerDecharge(paiementId: number): Promise<void> {
+    if (!paiementId || !this.avecDecharge.has(paiementId)) {
+      return;
+    }
+    const dc = await firstValueFrom(this.http.get<Api>(`${API_URL}/paiements/${paiementId}/decharge/`));
+    this.d.decharges = [...this.d.decharges.filter((x) => x.paiementId !== paiementId), versDecharge(dc)];
+  }
+
+  async statistiques(periode: string): Promise<Statistiques> {
+    const s = await firstValueFrom(
+      this.http.get<Api>(`${API_URL}/statistiques/`, { params: periode ? { periode } : {} })
+    );
+    return {
+      nombreDossiers: s['nombre_dossiers'],
+      encaisse: Number(s['encaisse']),
+      restesAEncaisser: Number(s['restes_a_encaisser']),
+      chiffreAffaires: Number(s['chiffre_affaires']),
+      dossiersParService: s['dossiers_par_service'],
+      dossiersParDestination: s['dossiers_par_destination'],
+      encaissementsParService: (s['encaissements_par_service'] as Api[]).map((e) => ({ service: e['service'], montant: Number(e['montant']) })),
+      paiementsParMois: (s['paiements_par_mois'] as Api[]).map((p) => ({ mois: p['mois'], montant: Number(p['montant']) }))
+    };
+  }
+
+  private async apresModification(dossierId?: number): Promise<void> {
+    await this.charger();
+    if (dossierId) {
+      await this.chargerDossier(dossierId);
+    }
   }
 
   utilisateur(id: number): Utilisateur | undefined {
@@ -52,7 +344,7 @@ export class DonneesService {
   }
 
   nomUtilisateur(id: number): string {
-    return this.utilisateur(id)?.nom ?? '—';
+    return this.utilisateur(id)?.nom ?? this.noms.get(id) ?? '—';
   }
 
   client(id: number): Client | undefined {
@@ -90,8 +382,16 @@ export class DonneesService {
     return this.d.paiements.find((p) => p.id === id);
   }
 
+  aUneDecharge(paiementId: number): boolean {
+    return this.avecDecharge.has(paiementId);
+  }
+
   dechargeDu(paiementId: number): DechargeVisa | undefined {
     return this.d.decharges.find((x) => x.paiementId === paiementId);
+  }
+
+  resteApres(paiementId: number): number {
+    return this.resteApresPaiement.get(paiementId) ?? 0;
   }
 
   reservationsDu(dossierId: number): Reservation[] {
@@ -111,25 +411,23 @@ export class DonneesService {
   historiqueDu(dossierId: number) {
     return this.d.historiques
       .filter((h) => h.dossierId === dossierId)
-      .sort((a, b) => b.dateHeure.localeCompare(a.dateHeure));
+      .sort((a, b) => b.dateHeure.localeCompare(a.dateHeure) || b.id - a.id);
   }
 
   totalPaye(dossierId: number): number {
-    return this.paiementsDu(dossierId).reduce((s, p) => s + p.montant, 0);
+    return this.payeDossier.get(dossierId) ?? 0;
   }
 
   resteAPayer(dossierId: number): number {
-    const x = this.dossier(dossierId);
-    return x ? Math.max(0, x.montantTotal - this.totalPaye(dossierId)) : 0;
+    return this.resteDossier.get(dossierId) ?? 0;
   }
 
   tropPercu(dossierId: number): number {
-    const x = this.dossier(dossierId);
-    return x ? Math.max(0, this.totalPaye(dossierId) - x.montantTotal) : 0;
+    return this.tropDossier.get(dossierId) ?? 0;
   }
 
   resteClient(clientId: number): number {
-    return this.dossiersDuClient(clientId).reduce((s, x) => s + this.resteAPayer(x.id), 0);
+    return this.resteDuClient.get(clientId) ?? 0;
   }
 
   piecesManquantes(dossierId: number): Piece[] {
@@ -141,188 +439,126 @@ export class DonneesService {
     return exacts.length ? exacts : this.d.modelesPieces.filter((m) => m.service === service && m.pays === '*');
   }
 
-  tracer(dossierId: number, utilisateurId: number, action: string): void {
-    this.d.historiques.push({
-      id: this.suivant(this.d.historiques),
-      dossierId,
-      utilisateurId,
-      action,
-      dateHeure: maintenantIso()
-    });
+  async ajouterClient(donnees: Omit<Client, 'id'>): Promise<Client> {
+    const c = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/clients/`, {
+        civilite: donnees.civilite,
+        nom: donnees.nom,
+        prenom: donnees.prenom,
+        telephone: donnees.telephone,
+        email: donnees.email,
+        type_piece: donnees.typePiece,
+        numero_piece: donnees.numeroPiece
+      })
+    );
+    await this.apresModification();
+    return versClient(c);
   }
 
-  ajouterClient(donnees: Omit<Client, 'id'>): Client {
-    const client: Client = { id: this.suivant(this.d.clients), ...donnees };
-    this.d.clients.push(client);
-    this.enregistrer();
-    return client;
+  async ajouterDossier(
+    donnees: Pick<Dossier, 'clientId' | 'service' | 'pays' | 'ville' | 'dateVoyage' | 'montantTotal' | 'agentId'>
+  ): Promise<Dossier> {
+    const x = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/dossiers/`, {
+        client: donnees.clientId,
+        service: donnees.service,
+        pays: donnees.pays,
+        ville: donnees.ville,
+        date_voyage: donnees.dateVoyage,
+        montant_total: donnees.montantTotal,
+        agent: donnees.agentId || null
+      })
+    );
+    await this.apresModification(x['id']);
+    return versDossier(x);
   }
 
-  ajouterDossier(
-    donnees: Pick<Dossier, 'clientId' | 'service' | 'pays' | 'ville' | 'dateVoyage' | 'montantTotal' | 'agentId'>,
-    utilisateurId: number
-  ): Dossier {
-    const id = this.suivant(this.d.dossiers);
-    const numero = String(this.d.dossiers.reduce((m, x) => Math.max(m, Number(x.numero)), 0) + 1).padStart(4, '0');
-    const dossier: Dossier = { id, numero, etape: 2, dateCreation: aujourdhui(), ...donnees };
-    this.d.dossiers.push(dossier);
-    for (const m of this.modelesPour(dossier.service, dossier.pays)) {
-      this.d.pieces.push({
-        id: this.suivant(this.d.pieces),
-        dossierId: id,
-        modeleId: m.id,
-        nom: m.nomPiece,
-        statut: 'manquante',
-        dateReception: null
-      });
-    }
-    const echeance = (type: Echeance['type'], date: string, action: string, responsableId: number) =>
-      this.d.echeances.push({
-        id: this.suivant(this.d.echeances),
-        dossierId: id,
-        type,
-        date,
-        action,
-        responsableId,
-        traitee: false
-      });
-    echeance('Départ', dossier.dateVoyage, 'Départ du client', dossier.agentId);
-    const comptable = this.d.utilisateurs.find((u) => u.role === 'comptable');
-    echeance('Limite de paiement', decalerJours(dossier.dateVoyage, -7), 'Solde à payer avant le départ', comptable?.id ?? 1);
-    if (dossier.service === 'Visa') {
-      echeance('Dépôt visa', decalerJours(dossier.dateVoyage, -21), 'Déposer le dossier de visa', dossier.agentId);
-    }
-    this.tracer(id, utilisateurId, 'Dossier créé');
-    this.enregistrer();
-    return dossier;
+  async ajouterReservation(donnees: Omit<Reservation, 'id'>): Promise<Reservation> {
+    const r = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/reservations/`, {
+        dossier: donnees.dossierId,
+        type: donnees.type,
+        fournisseur: donnees.fournisseur,
+        date_debut: donnees.dateDebut,
+        date_fin: donnees.dateFin || null,
+        montant: donnees.montant,
+        etat: donnees.etat
+      })
+    );
+    await this.apresModification(donnees.dossierId);
+    return versReservation(r);
   }
 
-  ajouterReservation(donnees: Omit<Reservation, 'id'>, utilisateurId: number): Reservation {
-    const reservation: Reservation = { id: this.suivant(this.d.reservations), ...donnees };
-    this.d.reservations.push(reservation);
-    const x = this.dossier(donnees.dossierId);
-    if (x && x.etape < 5) {
-      x.etape = 5;
-    }
-    this.tracer(donnees.dossierId, utilisateurId, `Réservation ajoutée · ${donnees.fournisseur}`);
-    this.enregistrer();
-    return reservation;
+  async enregistrerPaiement(donnees: {
+    dossierId: number;
+    montant: number;
+    date: string;
+    moyen: MoyenPaiement;
+    type: TypeVersement;
+  }): Promise<{ paiement: Paiement; avertissements: string[] }> {
+    const p = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/paiements/`, {
+        dossier: donnees.dossierId,
+        montant: donnees.montant,
+        date: donnees.date,
+        moyen: donnees.moyen,
+        type: donnees.type
+      })
+    );
+    await this.apresModification(donnees.dossierId);
+    return { paiement: versPaiement(p), avertissements: p['avertissements'] ?? [] };
   }
 
-  prochainNumeroRecu(): string {
-    const max = this.d.paiements.reduce((m, p) => Math.max(m, Number(p.numeroRecu.replace('R-', ''))), 0);
-    return 'R-' + String(max + 1).padStart(6, '0');
+  async changerEtape(dossierId: number, etape: number): Promise<void> {
+    await firstValueFrom(this.http.post<Api>(`${API_URL}/dossiers/${dossierId}/changer-etape/`, { etape }));
+    await this.apresModification(dossierId);
   }
 
-  enregistrerPaiement(
-    donnees: { dossierId: number; montant: number; date: string; moyen: MoyenPaiement; type: TypeVersement },
-    utilisateurId: number
-  ): Paiement {
-    const paiement: Paiement = {
-      id: this.suivant(this.d.paiements),
-      numeroRecu: this.prochainNumeroRecu(),
-      utilisateurId,
-      dateHeureSaisie: maintenantIso(),
-      ...donnees
-    };
-    this.d.paiements.push(paiement);
-    const x = this.dossier(donnees.dossierId);
-    if (x) {
-      if (x.etape < 4) {
-        x.etape = 4;
-      }
-      if (x.service === 'Visa' && donnees.moyen === 'Espèces') {
-        const c = this.client(x.clientId);
-        this.d.decharges.push({
-          id: this.suivant(this.d.decharges),
-          paiementId: paiement.id,
-          lieu: 'Abidjan',
-          dateSignature: donnees.date,
-          montantVerse: donnees.montant,
-          nomPayeur: c ? `${c.civilite} ${c.nom} ${c.prenom}` : '—',
-          pieceIdentite: c ? `${c.typePiece} n° ${c.numeroPiece}` : '—',
-          nomCandidat: c ? `${c.nom} ${c.prenom}` : '—',
-          destinationVisa: `${x.pays} · ${x.ville}`,
-          nombreExemplaires: 2
-        });
-      }
-    }
-    this.tracer(donnees.dossierId, utilisateurId, `${donnees.type} enregistré · ${paiement.numeroRecu} · ${fcfa(donnees.montant)}`);
-    this.enregistrer();
-    return paiement;
+  async basculerPiece(pieceId: number): Promise<void> {
+    const p = await firstValueFrom(this.http.post<Api>(`${API_URL}/pieces/${pieceId}/basculer/`, {}));
+    await this.apresModification(p['dossier']);
   }
 
-  changerEtape(dossierId: number, etape: number, utilisateurId: number): void {
-    const x = this.dossier(dossierId);
-    if (!x) {
-      return;
-    }
-    x.etape = etape;
-    this.tracer(dossierId, utilisateurId, `Étape : ${etape}. ${ETAPES[etape - 1]}`);
-    this.enregistrer();
+  async basculerEcheance(echeanceId: number): Promise<void> {
+    const e = await firstValueFrom(this.http.post<Api>(`${API_URL}/echeances/${echeanceId}/basculer/`, {}));
+    await this.apresModification(e['dossier']);
   }
 
-  basculerPiece(pieceId: number, utilisateurId: number): void {
-    const p = this.d.pieces.find((x) => x.id === pieceId);
-    if (!p) {
-      return;
-    }
-    p.statut = p.statut === 'reçue' ? 'manquante' : 'reçue';
-    p.dateReception = p.statut === 'reçue' ? aujourdhui() : null;
-    this.tracer(p.dossierId, utilisateurId, `Pièce ${p.statut} · ${p.nom}`);
-    this.enregistrer();
+  async ajouterRelance(dossierId: number, date: string, action: string, responsableId: number): Promise<void> {
+    await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/echeances/`, { dossier: dossierId, date, action, responsable: responsableId })
+    );
+    await this.apresModification(dossierId);
   }
 
-  basculerEcheance(echeanceId: number, utilisateurId: number): void {
-    const e = this.d.echeances.find((x) => x.id === echeanceId);
-    if (!e) {
-      return;
-    }
-    e.traitee = !e.traitee;
-    this.tracer(e.dossierId, utilisateurId, `${e.type} ${e.traitee ? 'effectuée' : 'à refaire'} · ${e.action}`);
-    this.enregistrer();
+  async ajouterUtilisateur(donnees: { nom: string; identifiant: string; motDePasse: string; role: Role }): Promise<Utilisateur> {
+    const u = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/utilisateurs/`, {
+        nom: donnees.nom,
+        identifiant: donnees.identifiant,
+        mot_de_passe: donnees.motDePasse,
+        role: donnees.role
+      })
+    );
+    await this.apresModification();
+    return versUtilisateur(u as ApiUtilisateur);
   }
 
-  ajouterRelance(dossierId: number, date: string, action: string, responsableId: number, utilisateurId: number): void {
-    this.d.echeances.push({
-      id: this.suivant(this.d.echeances),
-      dossierId,
-      type: 'Relance',
-      date,
-      action,
-      responsableId,
-      traitee: false
-    });
-    this.tracer(dossierId, utilisateurId, `Relance prévue · ${action}`);
-    this.enregistrer();
+  async basculerEtatUtilisateur(id: number): Promise<string> {
+    const r = await firstValueFrom(this.http.post<Api>(`${API_URL}/utilisateurs/${id}/basculer-etat/`, {}));
+    await this.apresModification();
+    return r['detail'];
   }
 
-  identifiantLibre(identifiant: string): boolean {
-    return !this.d.utilisateurs.some((u) => u.identifiant.toLowerCase() === identifiant.toLowerCase());
+  async reinitialiserMotDePasse(id: number): Promise<string> {
+    const r = await firstValueFrom(this.http.post<Api>(`${API_URL}/utilisateurs/${id}/reinitialiser-mot-de-passe/`, {}));
+    return r['detail'];
   }
 
-  ajouterUtilisateur(donnees: { nom: string; identifiant: string; motDePasse: string; role: Role }): Utilisateur {
-    const u: Utilisateur = { id: this.suivant(this.d.utilisateurs), etat: 'actif', ...donnees };
-    this.d.utilisateurs.push(u);
-    this.enregistrer();
-    return u;
-  }
-
-  basculerEtatUtilisateur(id: number): void {
-    const u = this.utilisateur(id);
-    if (!u) {
-      return;
-    }
-    u.etat = u.etat === 'actif' ? 'inactif' : 'actif';
-    this.enregistrer();
-  }
-
-  changerMotDePasse(id: number, motDePasse: string): void {
-    const u = this.utilisateur(id);
-    if (!u) {
-      return;
-    }
-    u.motDePasse = motDePasse;
-    this.enregistrer();
+  async changerMotDePasse(actuel: string, nouveau: string, confirmation: string): Promise<string> {
+    const r = await firstValueFrom(
+      this.http.post<Api>(`${API_URL}/auth/mot-de-passe/`, { actuel, nouveau, confirmation })
+    );
+    return r['detail'];
   }
 }

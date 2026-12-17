@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { SessionService } from '../../core/session.service';
 import { IconeComponent } from '../../layout/icone.component';
+import { messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-connexion',
@@ -17,6 +18,7 @@ export class ConnexionComponent {
   voirMotDePasse = false;
   erreur = '';
   aideOubli = false;
+  private envoi = false;
 
   constructor(private session: SessionService, private router: Router) {
     if (this.session.utilisateur) {
@@ -24,20 +26,23 @@ export class ConnexionComponent {
     }
   }
 
-  connecter(): void {
+  async connecter(): Promise<void> {
     this.erreur = '';
     if (!this.identifiant.trim() || !this.motDePasse) {
       this.erreur = 'Saisissez votre identifiant et votre mot de passe.';
       return;
     }
-    const resultat = this.session.connecter(this.identifiant, this.motDePasse, this.seSouvenir);
-    if (resultat === 'inconnu') {
-      this.erreur = 'Identifiant ou mot de passe incorrect.';
+    if (this.envoi) {
       return;
     }
-    if (resultat === 'inactif') {
-      this.erreur = 'Ce compte est désactivé. Contactez la directrice.';
+    this.envoi = true;
+    try {
+      await this.session.connecter(this.identifiant, this.motDePasse, this.seSouvenir);
+    } catch (e) {
+      this.erreur = messageErreur(e);
       return;
+    } finally {
+      this.envoi = false;
     }
     this.router.navigateByUrl('/tableau-de-bord');
   }

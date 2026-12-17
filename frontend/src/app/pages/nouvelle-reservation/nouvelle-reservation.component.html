@@ -8,6 +8,7 @@
 
     <form #f="ngForm" class="carte" (ngSubmit)="enregistrer(f)">
       <h2>Détails de la réservation</h2>
+      @if (erreur) { <div class="message danger">{{ erreur }}</div> }
       <div class="formulaire">
         <div class="champ plein">
           <label>Type de service</label>

@@ -3,6 +3,7 @@ import { FormsModule, NgForm } from '@angular/forms';
 import { Router } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
+import { messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-profil',
@@ -18,7 +19,7 @@ export class ProfilComponent {
 
   constructor(public session: SessionService, private donnees: DonneesService, private router: Router) {}
 
-  changer(form: NgForm): void {
+  async changer(form: NgForm): Promise<void> {
     this.message = '';
     this.erreur = '';
     const u = this.session.utilisateur;
@@ -26,17 +27,16 @@ export class ProfilComponent {
       form.control.markAllAsTouched();
       return;
     }
-    if (u.motDePasse !== this.actuel) {
-      this.erreur = 'Le mot de passe actuel est incorrect.';
-      return;
-    }
     if (this.nouveau !== this.confirmation) {
       this.erreur = 'Les deux nouveaux mots de passe ne sont pas identiques.';
       return;
     }
-    this.donnees.changerMotDePasse(u.id, this.nouveau);
-    this.message = 'Mot de passe modifié.';
-    form.resetForm();
+    try {
+      this.message = await this.donnees.changerMotDePasse(this.actuel, this.nouveau, this.confirmation);
+      form.resetForm();
+    } catch (e) {
+      this.erreur = messageErreur(e);
+    }
   }
 
   deconnecter(): void {

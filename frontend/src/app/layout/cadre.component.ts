@@ -34,15 +34,23 @@ const MENU: LienMenu[] = [
 export class CadreComponent {
   titre = '';
   date = dateFr(aujourdhui());
+  private premiere = true;
 
   constructor(
     public session: SessionService,
-    private donnees: DonneesService,
+    public donnees: DonneesService,
     private router: Router,
     private route: ActivatedRoute
   ) {
     this.majTitre();
-    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => this.majTitre());
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd)).subscribe(() => {
+      this.majTitre();
+      if (this.premiere) {
+        this.premiere = false;
+        return;
+      }
+      this.donnees.charger().catch(() => undefined);
+    });
   }
 
   private majTitre(): void {

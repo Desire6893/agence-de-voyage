@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
 import { SessionService } from '../../core/session.service';
 import { LIBELLES_ROLES, Utilisateur } from '../../core/models';
+import { messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-utilisateurs',
@@ -13,6 +14,7 @@ export class UtilisateursComponent {
   @Input() message = '';
   roles = LIBELLES_ROLES;
   info = '';
+  erreur = '';
 
   droits = [
     { fonction: 'Consulter les clients et les dossiers', d: 'Oui', a: 'Oui', c: 'Consultation' },
@@ -30,18 +32,25 @@ export class UtilisateursComponent {
     return this.donnees.d.utilisateurs;
   }
 
+  private async executer(action: () => Promise<string>): Promise<void> {
+    this.message = '';
+    this.info = '';
+    this.erreur = '';
+    try {
+      this.info = await action();
+    } catch (e) {
+      this.erreur = messageErreur(e);
+    }
+  }
+
   basculer(u: Utilisateur): void {
     if (u.id === this.session.id) {
       return;
     }
-    this.donnees.basculerEtatUtilisateur(u.id);
-    this.message = '';
-    this.info = `Compte de ${u.nom} ${u.etat === 'actif' ? 'activé' : 'désactivé'}.`;
+    this.executer(() => this.donnees.basculerEtatUtilisateur(u.id));
   }
 
   reinitialiser(u: Utilisateur): void {
-    this.donnees.changerMotDePasse(u.id, 'adjoba2026');
-    this.message = '';
-    this.info = `Mot de passe de ${u.nom} réinitialisé : adjoba2026 (à changer à la première connexion).`;
+    this.executer(() => this.donnees.reinitialiserMotDePasse(u.id));
   }
 }

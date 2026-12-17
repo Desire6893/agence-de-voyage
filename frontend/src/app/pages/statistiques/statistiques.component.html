@@ -11,6 +11,10 @@
   </div>
 </div>
 
+@if (erreur) {
+  <div class="message danger">{{ erreur }}</div>
+}
+
 <div class="grille grille-4 bloc">
   <div class="carte kpi or"><span class="petit-texte">Encaissements</span><span class="valeur">{{ fcfa(encaisse) }}</span></div>
   <div class="carte kpi"><span class="petit-texte">Dossiers ouverts</span><span class="valeur">{{ nbDossiers }}</span></div>

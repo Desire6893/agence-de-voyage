@@ -108,3 +108,34 @@ export function maintenantIso(): string {
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${versIso(d)}T${h}:${mi}`;
 }
+
+function textes(valeur: unknown): string[] {
+  if (typeof valeur === 'string') {
+    return [valeur];
+  }
+  if (Array.isArray(valeur)) {
+    return valeur.flatMap((v) => textes(v));
+  }
+  if (valeur && typeof valeur === 'object') {
+    return Object.values(valeur).flatMap((v) => textes(v));
+  }
+  return [];
+}
+
+export function messageErreur(erreur: unknown): string {
+  const e = erreur as { status?: number; error?: unknown };
+  if (e?.status === 0) {
+    return "Le serveur ne répond pas. Vérifiez que l'API est lancée.";
+  }
+  const liste = textes(e?.error);
+  if (liste.length && !(typeof e.error === 'string' && e.error.trimStart().startsWith('<'))) {
+    return liste.join(' ');
+  }
+  if (e?.status === 403) {
+    return "Votre rôle ne permet pas de faire cette action.";
+  }
+  if (e?.status === 404) {
+    return 'Élément introuvable.';
+  }
+  return 'Une erreur est survenue. Réessayez.';
+}

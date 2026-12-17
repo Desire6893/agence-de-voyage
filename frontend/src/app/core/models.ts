@@ -10,7 +10,6 @@ export interface Utilisateur {
   id: number;
   nom: string;
   identifiant: string;
-  motDePasse: string;
   role: Role;
   etat: EtatCompte;
 }

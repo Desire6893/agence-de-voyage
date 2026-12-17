@@ -44,6 +44,9 @@
     </header>
 
     <main class="contenu">
+      @if (donnees.erreur) {
+        <div class="message danger ne-pas-imprimer">{{ donnees.erreur }}</div>
+      }
       <router-outlet />
     </main>
   </div>

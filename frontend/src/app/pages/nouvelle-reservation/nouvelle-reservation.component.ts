@@ -2,9 +2,8 @@ import { Component, Input, OnInit } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
-import { SessionService } from '../../core/session.service';
 import { Dossier, EtatReservation, Reservation } from '../../core/models';
-import { fcfa } from '../../core/outils';
+import { fcfa, messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-nouvelle-reservation',
@@ -22,8 +21,10 @@ export class NouvelleReservationComponent implements OnInit {
   montant: number | null = null;
   etat: EtatReservation = 'En attente';
   fcfa = fcfa;
+  erreur = '';
+  private envoi = false;
 
-  constructor(public donnees: DonneesService, private session: SessionService, private router: Router) {}
+  constructor(public donnees: DonneesService, private router: Router) {}
 
   ngOnInit(): void {
     const x = this.dossier;
@@ -41,14 +42,19 @@ export class NouvelleReservationComponent implements OnInit {
     return !!this.dateDebut && !!this.dateFin && this.dateFin < this.dateDebut;
   }
 
-  enregistrer(form: NgForm): void {
+  async enregistrer(form: NgForm): Promise<void> {
     const x = this.dossier;
     if (!x || form.invalid || this.datesIncoherentes || this.montant === null || this.montant < 0) {
       form.control.markAllAsTouched();
       return;
     }
-    this.donnees.ajouterReservation(
-      {
+    if (this.envoi) {
+      return;
+    }
+    this.erreur = '';
+    this.envoi = true;
+    try {
+      await this.donnees.ajouterReservation({
         dossierId: x.id,
         type: this.type,
         fournisseur: this.fournisseur.trim(),
@@ -56,9 +62,13 @@ export class NouvelleReservationComponent implements OnInit {
         dateFin: this.dateFin || this.dateDebut,
         montant: Number(this.montant),
         etat: this.etat
-      },
-      this.session.id
-    );
+      });
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      return;
+    } finally {
+      this.envoi = false;
+    }
     this.router.navigate(['/dossiers', x.id], { queryParams: { message: 'Réservation ajoutée' } });
   }
 }

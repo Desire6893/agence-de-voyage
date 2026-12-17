@@ -10,6 +10,7 @@
 }
 
 <form #f="ngForm" class="pile" (ngSubmit)="creer(f)">
+  @if (erreur) { <div class="message danger">{{ erreur }}</div> }
   <section class="carte">
     <h2>Client et prestation</h2>
     <div class="formulaire">

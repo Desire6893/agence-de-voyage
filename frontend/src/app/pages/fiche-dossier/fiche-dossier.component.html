@@ -19,6 +19,9 @@
   @if (message) {
     <div class="message succes">{{ message }}</div>
   }
+  @if (erreur) {
+    <div class="message danger">{{ erreur }}</div>
+  }
 
   <section class="carte etapes">
     <h2>Avancement du dossier</h2>

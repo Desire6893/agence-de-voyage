@@ -2,7 +2,8 @@ import { Component } from '@angular/core';
 import { FormsModule, NgForm } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { DonneesService } from '../../core/donnees.service';
-import { LIBELLES_ROLES, Role } from '../../core/models';
+import { LIBELLES_ROLES, Role, Utilisateur } from '../../core/models';
+import { messageErreur } from '../../core/outils';
 
 @Component({
   selector: 'app-nouveau-compte',
@@ -17,25 +18,34 @@ export class NouveauCompteComponent {
   roles: Role[] = ['directrice', 'agent', 'comptable'];
   libelles = LIBELLES_ROLES;
   erreur = '';
+  private envoi = false;
 
   constructor(private donnees: DonneesService, private router: Router) {}
 
-  enregistrer(form: NgForm): void {
+  async enregistrer(form: NgForm): Promise<void> {
     this.erreur = '';
     if (form.invalid) {
       form.control.markAllAsTouched();
       return;
     }
-    if (!this.donnees.identifiantLibre(this.identifiant.trim())) {
-      this.erreur = 'Cet identifiant est déjà utilisé.';
+    if (this.envoi) {
       return;
     }
-    const u = this.donnees.ajouterUtilisateur({
-      nom: this.nom.trim(),
-      identifiant: this.identifiant.trim(),
-      motDePasse: this.motDePasse,
-      role: this.role
-    });
+    this.envoi = true;
+    let u: Utilisateur;
+    try {
+      u = await this.donnees.ajouterUtilisateur({
+        nom: this.nom.trim(),
+        identifiant: this.identifiant.trim(),
+        motDePasse: this.motDePasse,
+        role: this.role
+      });
+    } catch (e) {
+      this.erreur = messageErreur(e);
+      return;
+    } finally {
+      this.envoi = false;
+    }
     this.router.navigate(['/utilisateurs'], { queryParams: { message: `Compte créé pour ${u.nom}` } });
   }
 }
